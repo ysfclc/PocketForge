@@ -95,6 +95,12 @@ for contract in (
     "invalid artifact list",
     "Build history could not be persisted; refusing to report the operation as saved.",
     "check(prefs.edit().putString(KEY_RUNS, array.toString()).commit())",
+    "fun optionalString(",
+    "fun optionalLong(",
+    "fun optionalInt(",
+    "BigDecimal(number.toString()).longValueExact()",
+    "state !in State.ALL",
+    "hasSnapshotProvenance",
 ):
     assert contract in build_run_store, f"Build-run integrity contract missing: {contract}"
 
@@ -107,6 +113,13 @@ for contract in (
     "invalidArtifactListIsRejectedInsteadOfDropped",
     "unexpectedPreferenceTypeIsRejectedWithoutReplacingSavedHistory",
     "validHistoryCanStillBeReadAndAppended",
+    "missingRunIdIsRejectedWithoutReplacingSavedHistory",
+    "duplicateRunIdsAreRejectedWithoutReplacingSavedHistory",
+    "malformedOptionalTextFieldsAreRejectedWithoutReplacingSavedHistory",
+    "malformedNumericFieldsAreRejectedWithoutReplacingSavedHistory",
+    "unsupportedStateIsRejectedWithoutReplacingSavedHistory",
+    "incompleteSnapshotProvenanceIsRejectedWithoutReplacingSavedHistory",
+    "legacyRecordsWithMissingOptionalFieldsRemainReadable",
 ):
     assert contract in build_run_store_test, f"BuildRun persistence regression test missing: {contract}"
 

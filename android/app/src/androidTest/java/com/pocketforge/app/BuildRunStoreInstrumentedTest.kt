@@ -84,6 +84,96 @@ class BuildRunStoreInstrumentedTest {
         assertTrue(all.any { it.id == second.id })
     }
 
+    @Test
+    fun missingRunIdIsRejectedWithoutReplacingSavedHistory() {
+        assertRejectedWithoutMutation("""[{"projectId":"project-1"}]""") {
+            BuildRunStore(context).all()
+        }
+    }
+
+    @Test
+    fun duplicateRunIdsAreRejectedWithoutReplacingSavedHistory() {
+        val raw = """[{"id":"run-1","projectId":"project-1"},{"id":"run-1","projectId":"project-2"}]"""
+        assertRejectedWithoutMutation(raw) {
+            BuildRunStore(context).all()
+        }
+    }
+
+    @Test
+    fun malformedOptionalTextFieldsAreRejectedWithoutReplacingSavedHistory() {
+        val malformedRecords = listOf(
+            """[{"id":"run-1","projectId":"project-1","projectName":7}]""",
+            """[{"id":"run-1","projectId":"project-1","task":false}]""",
+            """[{"id":"run-1","projectId":"project-1","state":true}]""",
+            """[{"id":"run-1","projectId":"project-1","logReference":[]}]""",
+            """[{"id":"run-1","projectId":"project-1","failureReason":{}}]""",
+            """[{"id":"run-1","projectId":"project-1","snapshotId":true}]""",
+            """[{"id":"run-1","projectId":"project-1","manifestSha256":12}]""",
+            """[{"id":"run-1","projectId":"project-1","sourceUriSha256":12}]""",
+            """[{"id":"run-1","projectId":"project-1","sourceRootIdSha256":12}]"""
+        )
+        malformedRecords.forEach { raw ->
+            assertRejectedWithoutMutation(raw) {
+                BuildRunStore(context).all()
+            }
+        }
+    }
+
+    @Test
+    fun malformedNumericFieldsAreRejectedWithoutReplacingSavedHistory() {
+        val malformedRecords = listOf(
+            """[{"id":"run-1","projectId":"project-1","createdAt":"today"}]""",
+            """[{"id":"run-1","projectId":"project-1","updatedAt":false}]""",
+            """[{"id":"run-1","projectId":"project-1","startedAt":"soon"}]""",
+            """[{"id":"run-1","projectId":"project-1","finishedAt":{}}]""",
+            """[{"id":"run-1","projectId":"project-1","exitCode":1.5}]""",
+            """[{"id":"run-1","projectId":"project-1","sourceLastModified":"unknown"}]"""
+        )
+        malformedRecords.forEach { raw ->
+            assertRejectedWithoutMutation(raw) {
+                BuildRunStore(context).all()
+            }
+        }
+    }
+
+    @Test
+    fun unsupportedStateIsRejectedWithoutReplacingSavedHistory() {
+        assertRejectedWithoutMutation("""[{"id":"run-1","projectId":"project-1","state":"future-state"}]""") {
+            BuildRunStore(context).all()
+        }
+    }
+
+    @Test
+    fun incompleteSnapshotProvenanceIsRejectedWithoutReplacingSavedHistory() {
+        val malformedRecords = listOf(
+            """[{"id":"run-1","projectId":"project-1","snapshotId":"snapshot-1"}]""",
+            """[{"id":"run-1","projectId":"project-1","manifestSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]"""
+        )
+        malformedRecords.forEach { raw ->
+            assertRejectedWithoutMutation(raw) {
+                BuildRunStore(context).all()
+            }
+        }
+    }
+
+    @Test
+    fun legacyRecordsWithMissingOptionalFieldsRemainReadable() {
+        assertTrue(
+            prefs.edit()
+                .putString("buildRuns", """[{"id":"legacy-run","projectId":"project-1"}]""")
+                .commit()
+        )
+
+        val run = BuildRunStore(context).all().single()
+
+        assertEquals("legacy-run", run.id)
+        assertEquals("Unnamed project", run.projectName)
+        assertEquals("assembleDebug", run.task)
+        assertEquals("queued", run.state)
+        assertEquals(0L, run.createdAt)
+        assertTrue(run.outputArtifacts.isEmpty())
+    }
+
     private fun assertRejectedWithoutMutation(raw: String, operation: () -> Unit) {
         assertTrue(prefs.edit().putString("buildRuns", raw).commit())
 
