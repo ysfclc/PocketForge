@@ -129,14 +129,77 @@ class BuildRunStore(context: Context) {
     }
 
     private fun readRuns(): List<BuildRun> {
-        val array = runCatching { JSONArray(prefs.getString(KEY_RUNS, "[]")) }.getOrElse { JSONArray() }
+        val storedValue = try {
+            prefs.getString(KEY_RUNS, "[]") ?: "[]"
+        } catch (error: ClassCastException) {
+            throw IllegalStateException(
+                "Saved build history has an unexpected stored type; refusing to overwrite it.",
+                error
+            )
+        }
+        val array = try {
+            JSONArray(storedValue)
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Saved build history is unreadable; refusing to overwrite it.",
+                error
+            )
+        }
         return buildList {
+            val seenIds = HashSet<String>()
             for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val artifacts = item.optJSONArray("outputArtifacts") ?: JSONArray()
+                val item = array.optJSONObject(index)
+                    ?: throw IllegalStateException(
+                        "Saved build history contains an invalid record at index $index; refusing to overwrite it."
+                    )
+                val id = item.opt("id") as? String
+                    ?: throw IllegalStateException(
+                        "Saved build history record at index $index has no valid ID; refusing to overwrite it."
+                    )
+                if (id.isBlank()) {
+                    throw IllegalStateException(
+                        "Saved build history record at index $index has a blank ID; refusing to overwrite it."
+                    )
+                }
+                val projectId = item.opt("projectId") as? String
+                    ?: throw IllegalStateException(
+                        "Saved build history record $id has no valid project ID; refusing to overwrite it."
+                    )
+                if (projectId.isBlank()) {
+                    throw IllegalStateException(
+                        "Saved build history record $id has a blank project ID; refusing to overwrite it."
+                    )
+                }
+                if (!seenIds.add(id)) {
+                    throw IllegalStateException(
+                        "Saved build history contains duplicate run ID $id; refusing to overwrite it."
+                    )
+                }
+                val artifactsValue = item.opt("outputArtifacts")
+                val artifacts = when (artifactsValue) {
+                    null, JSONObject.NULL -> JSONArray()
+                    is JSONArray -> artifactsValue
+                    else -> throw IllegalStateException(
+                        "Saved build history record $id has an invalid artifact list; refusing to overwrite it."
+                    )
+                }
+                val outputArtifacts = buildList {
+                    for (i in 0 until artifacts.length()) {
+                        val artifact = artifacts.opt(i) as? String
+                            ?: throw IllegalStateException(
+                                "Saved build history record $id contains a non-text artifact reference; refusing to overwrite it."
+                            )
+                        if (artifact.isBlank()) {
+                            throw IllegalStateException(
+                                "Saved build history record $id contains a blank artifact reference; refusing to overwrite it."
+                            )
+                        }
+                        add(artifact)
+                    }
+                }
                 add(BuildRun(
-                    id = item.optString("id"),
-                    projectId = item.optString("projectId"),
+                    id = id,
+                    projectId = projectId,
                     projectName = item.optString("projectName", "Unnamed project"),
                     task = item.optString("task", "assembleDebug"),
                     state = item.optString("state", State.QUEUED).takeIf { it in State.ALL } ?: State.INTERRUPTED,
@@ -146,7 +209,7 @@ class BuildRunStore(context: Context) {
                     finishedAt = item.optLong("finishedAt").takeIf { it > 0 },
                     exitCode = if (item.has("exitCode") && !item.isNull("exitCode")) item.optInt("exitCode") else null,
                     logReference = item.optString("logReference").takeIf { it.isNotBlank() },
-                    outputArtifacts = buildList { for (i in 0 until artifacts.length()) { val artifact = artifacts.optString(i); if (artifact.isNotBlank()) add(artifact) } },
+                    outputArtifacts = outputArtifacts,
                     failureReason = item.optString("failureReason").takeIf { it.isNotBlank() },
                     snapshotId = item.optString("snapshotId").takeIf { it.isNotBlank() },
                     manifestSha256 = item.optString("manifestSha256").takeIf { it.isNotBlank() },
@@ -183,7 +246,9 @@ class BuildRunStore(context: Context) {
                 else put("sourceLastModified", run.sourceLastModified)
             })
         }
-        prefs.edit().putString(KEY_RUNS, array.toString()).commit()
+        check(prefs.edit().putString(KEY_RUNS, array.toString()).commit()) {
+            "Build history could not be persisted; refusing to report the operation as saved."
+        }
     }
 
     private object State {

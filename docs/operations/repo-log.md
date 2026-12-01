@@ -261,3 +261,12 @@ A local mirror of the original foundation layout passed `scripts/verify-foundati
 - Persistent Preview signing secrets were unavailable in the mainline run. The temporary CI key was used only for tests; trusted fingerprint enforcement, provenance attestation and artifact upload were skipped. No installable APK is available from this run.
 - Deleted the merged governance branch and stale Keystone branch. Verified branch inventory now contains only `main`; no active feature branch remains.
 - Product-completeness work must now proceed from `main` on short-lived, focused branches. Next delivery gates: resolve trusted Preview signing without changing the approved fingerprint; complete physical Redmi acceptance; then implement and validate the isolated local toolchain/build executor against verified snapshots. Do not describe the current process probe as a project build runner.
+
+
+## 2026-12-01 — Fail-closed BuildRun history integrity
+
+- Inspected the consolidated main tree, product vision/scope/roadmap, agent instructions, local-build architecture, execution invariants, acceptance ledger, recent commits, branches, open PRs/issues and the latest main CI/security runs. Only main existed; no open PRs or issues were present.
+- Found a concrete persistence hazard in BuildRunStore.readRuns(): malformed JSON was converted to an empty array and non-object entries were skipped. Since create() and transition() rewrite the entire preference payload, the next successful operation could silently replace unreadable history. The synchronous commit() result was also ignored.
+- Implemented fail-closed parsing for malformed payloads/rows, missing or duplicate run IDs, invalid artifact arrays and unexpected preference value types. Writes now throw when commit() reports failure.
+- Added five Android instrumentation cases, using the test APK's isolated preferences: malformed JSON, non-object row, invalid artifact list, wrong preference type and valid history append. Updated the foundation verifier, local-build architecture and acceptance ledger.
+- Change is prepared on branch fix/build-run-history-integrity-2026-12-01 from main 0a406c6d9bcec7886619fc0435862d6132a48d19. Awaiting PR CI; this remains persistence hardening only. No local project build executor, imported script execution, release APK or device acceptance is claimed.

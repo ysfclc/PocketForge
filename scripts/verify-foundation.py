@@ -86,6 +86,31 @@ for contract in (
     assert contract in build_run_store, f"Build-run persistence missing contract: {contract}"
 assert "ProcessBuilder" not in build_run_store and "Runtime.getRuntime" not in build_run_store, "Build-run store must not execute project code"
 
+assert "getOrElse { JSONArray() }" not in build_run_store, "Corrupt build history must not be treated as an empty history"
+assert "?: continue" not in build_run_store, "Invalid build-run records must not be silently discarded"
+for contract in (
+    "Saved build history is unreadable; refusing to overwrite it.",
+    "Saved build history contains an invalid record at index",
+    "duplicate run ID",
+    "invalid artifact list",
+    "Build history could not be persisted; refusing to report the operation as saved.",
+    "check(prefs.edit().putString(KEY_RUNS, array.toString()).commit())",
+):
+    assert contract in build_run_store, f"Build-run integrity contract missing: {contract}"
+
+build_run_store_test_path = Path("android/app/src/androidTest/java/com/pocketforge/app/BuildRunStoreInstrumentedTest.kt")
+assert build_run_store_test_path.is_file(), "Missing BuildRun history corruption regression tests"
+build_run_store_test = build_run_store_test_path.read_text()
+for contract in (
+    "malformedJsonIsRejectedWithoutReplacingSavedHistory",
+    "nonObjectHistoryEntryIsRejectedInsteadOfSkipped",
+    "invalidArtifactListIsRejectedInsteadOfDropped",
+    "unexpectedPreferenceTypeIsRejectedWithoutReplacingSavedHistory",
+    "validHistoryCanStillBeReadAndAppended",
+):
+    assert contract in build_run_store_test, f"BuildRun persistence regression test missing: {contract}"
+
+
 snapshot_path = Path("android/app/src/main/java/com/pocketforge/app/ProjectSnapshotter.kt")
 assert snapshot_path.is_file(), "Missing bounded app-private project snapshot preparation"
 snapshot_source = snapshot_path.read_text()
