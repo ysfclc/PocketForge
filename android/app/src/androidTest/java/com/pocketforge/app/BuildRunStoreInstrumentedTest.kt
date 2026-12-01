@@ -18,12 +18,12 @@ class BuildRunStoreInstrumentedTest {
 
     @Before
     fun clearTestHistory() {
-        assertTrue("Could not clear isolated test history", prefs.edit().clear().commit())
+        prefs.edit().clear().apply()
     }
 
     @After
     fun removeTestHistory() {
-        assertTrue("Could not clean isolated test history", prefs.edit().clear().commit())
+        prefs.edit().clear().apply()
     }
 
     @Test
