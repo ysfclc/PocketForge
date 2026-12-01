@@ -180,7 +180,7 @@ class BuildRunStore(context: Context) {
                 } catch (_: Exception) {
                     invalidField(runId, field)
                 }
-                if (field in setOf("createdAt", "updatedAt", "startedAt", "finishedAt") && parsed < 0L) {
+                if (field in setOf("createdAt", "updatedAt", "startedAt", "finishedAt", "sourceLastModified") && parsed < 0L) {
                     invalidField(runId, field)
                 }
                 return parsed

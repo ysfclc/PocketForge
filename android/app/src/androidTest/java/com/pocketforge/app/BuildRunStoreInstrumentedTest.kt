@@ -128,6 +128,7 @@ class BuildRunStoreInstrumentedTest {
             """[{"id":"run-1","projectId":"project-1","finishedAt":{}}]""",
             """[{"id":"run-1","projectId":"project-1","exitCode":1.5}]""",
             """[{"id":"run-1","projectId":"project-1","sourceLastModified":"unknown"}]"""
+            """[{"id":"run-1","projectId":"project-1","sourceLastModified":-1}]"""
         )
         malformedRecords.forEach { raw ->
             assertRejectedWithoutMutation(raw) {

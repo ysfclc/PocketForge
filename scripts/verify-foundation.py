@@ -92,7 +92,7 @@ for contract in (
     "Saved build history is unreadable; refusing to overwrite it.",
     "Saved build history contains an invalid record at index",
     "duplicate run ID",
-    "invalid artifact list",
+    'invalidField(id, "artifact list")',
     "Build history could not be persisted; refusing to report the operation as saved.",
     "check(prefs.edit().putString(KEY_RUNS, array.toString()).commit())",
     "fun optionalString(",
