@@ -1,6 +1,8 @@
 package com.pocketforge.app
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -12,18 +14,24 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class BuildRunStoreInstrumentedTest {
-    // Use the instrumentation APK's private preferences so these tests never touch user app data.
-    private val context get() = InstrumentationRegistry.getInstrumentation().context
+    // Redirect BuildRunStore to a dedicated test-only preference file in the target app.
+    // The production pocketforge.build-runs.v1 history is never read or modified.
+    private val context by lazy {
+        object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences =
+                super.getSharedPreferences("pocketforge.build-runs.instrumented-test", mode)
+        }
+    }
     private val prefs get() = context.getSharedPreferences("pocketforge.build-runs.v1", Context.MODE_PRIVATE)
 
     @Before
     fun clearTestHistory() {
-        prefs.edit().clear().apply()
+        assertTrue("Could not clear isolated test history", prefs.edit().clear().commit())
     }
 
     @After
     fun removeTestHistory() {
-        prefs.edit().clear().apply()
+        assertTrue("Could not clean isolated test history", prefs.edit().clear().commit())
     }
 
     @Test
@@ -56,7 +64,7 @@ class BuildRunStoreInstrumentedTest {
 
         assertTrue("Expected a visible persistence-integrity error, got $failure", failure is IllegalStateException)
         assertTrue(
-            "Unexpected failure message: \${failure?.message}",
+            "Unexpected failure message: " + failure?.message,
             failure?.message.orEmpty().contains("unexpected stored type")
         )
         assertEquals(7, prefs.getInt("buildRuns", -1))
@@ -83,7 +91,7 @@ class BuildRunStoreInstrumentedTest {
 
         assertTrue("Expected a visible persistence-integrity error, got $failure", failure is IllegalStateException)
         assertTrue(
-            "Unexpected failure message: \${failure?.message}",
+            "Unexpected failure message: " + failure?.message,
             failure?.message.orEmpty().contains("refusing to overwrite")
         )
         assertEquals("Corrupt history was modified", raw, prefs.getString("buildRuns", null))
