@@ -1,5 +1,8 @@
 package com.pocketforge.app
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.json.JSONArray
@@ -18,9 +21,18 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class WorkspaceStoreIntegrityInstrumentedTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
-    private val workspacePrefs get() = context.getSharedPreferences("pocketforge.workspace.v1", 0)
-    private val snapshotPrefs get() = context.getSharedPreferences("pocketforge.snapshots.v1", 0)
-    private val snapshotRoot get() = File(context.filesDir, "build-workspaces")
+    private val testId = UUID.randomUUID().toString()
+    private val testRoot get() = File(context.cacheDir, "pocketforge-integrity-$testId")
+    private val isolatedContext: Context by lazy {
+        object : ContextWrapper(context) {
+            override fun getFilesDir(): File = File(testRoot, "files").apply { mkdirs() }
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                context.getSharedPreferences("pf-integrity-$testId-$name", mode)
+        }
+    }
+    private val workspacePrefs get() = isolatedContext.getSharedPreferences("pocketforge.workspace.v1", 0)
+    private val snapshotPrefs get() = isolatedContext.getSharedPreferences("pocketforge.snapshots.v1", 0)
+    private val snapshotRoot get() = File(isolatedContext.filesDir, "build-workspaces")
 
     @Before
     fun clearStores() {
@@ -32,14 +44,14 @@ class WorkspaceStoreIntegrityInstrumentedTest {
     fun cleanUp() {
         workspacePrefs.edit().clear().commit()
         snapshotPrefs.edit().clear().commit()
-        snapshotRoot.deleteRecursively()
+        testRoot.deleteRecursively()
     }
 
     @Test
     fun malformedProjectJsonFailsClosedAndIsNotOverwrittenByAdd() {
         val original = "{not valid json"
         workspacePrefs.edit().putString("projects", original).commit()
-        val store = WorkspaceStore(context)
+        val store = WorkspaceStore(isolatedContext)
 
         assertThrows<StorageIntegrityException> { store.projects() }
         assertThrows<StorageIntegrityException> { store.addProject("New", "Brief") }
@@ -50,7 +62,7 @@ class WorkspaceStoreIntegrityInstrumentedTest {
     fun malformedMissionJsonFailsClosedAndIsNotOverwrittenByStateChange() {
         val original = "[broken"
         workspacePrefs.edit().putString("missions", original).commit()
-        val store = WorkspaceStore(context)
+        val store = WorkspaceStore(isolatedContext)
 
         assertThrows<StorageIntegrityException> { store.missions() }
         assertThrows<StorageIntegrityException> { store.setMissionState("missing", "Ready") }
@@ -64,7 +76,7 @@ class WorkspaceStoreIntegrityInstrumentedTest {
         val original = JSONArray().put(first).put(second).toString()
         workspacePrefs.edit().putString("projects", original).commit()
 
-        assertThrows<StorageIntegrityException> { WorkspaceStore(context).projects() }
+        assertThrows<StorageIntegrityException> { WorkspaceStore(isolatedContext).projects() }
         assertEquals(original, workspacePrefs.getString("projects", null))
     }
 
@@ -73,7 +85,7 @@ class WorkspaceStoreIntegrityInstrumentedTest {
         val original = JSONArray().put(missionJson("mission-1", "Running")).toString()
         workspacePrefs.edit().putString("missions", original).commit()
 
-        assertThrows<StorageIntegrityException> { WorkspaceStore(context).missions() }
+        assertThrows<StorageIntegrityException> { WorkspaceStore(isolatedContext).missions() }
         assertEquals(original, workspacePrefs.getString("missions", null))
     }
 
@@ -81,7 +93,7 @@ class WorkspaceStoreIntegrityInstrumentedTest {
     fun unknownStateAndMissingMissionCannotMutateQueue() {
         val original = JSONArray().put(missionJson("mission-1", "Draft")).toString()
         workspacePrefs.edit().putString("missions", original).commit()
-        val store = WorkspaceStore(context)
+        val store = WorkspaceStore(isolatedContext)
 
         assertThrows<IllegalArgumentException> { store.setMissionState("mission-1", "Running") }
         assertThrows<IllegalStateException> { store.setMissionState("missing", "Ready") }
@@ -90,7 +102,7 @@ class WorkspaceStoreIntegrityInstrumentedTest {
 
     @Test
     fun validProjectAndMissionRoundTrip() {
-        val store = WorkspaceStore(context)
+        val store = WorkspaceStore(isolatedContext)
         val project = store.addProject("PocketForge", "Local factory")
         val mission = store.addMission("Protect data", "Never overwrite corrupt state", project.id)
 
@@ -104,7 +116,7 @@ class WorkspaceStoreIntegrityInstrumentedTest {
     fun malformedSnapshotIndexFailsClosedAndPreservesOriginalBytes() {
         val original = "{broken snapshot index"
         snapshotPrefs.edit().putString("snapshots", original).commit()
-        val store = ProjectSnapshotStore(context)
+        val store = ProjectSnapshotStore(isolatedContext)
 
         assertThrows<StorageIntegrityException> { store.all() }
         assertThrows<StorageIntegrityException> { store.remove("snapshot-1") }
@@ -118,7 +130,7 @@ class WorkspaceStoreIntegrityInstrumentedTest {
         val original = JSONArray().put(first).put(second).toString()
         snapshotPrefs.edit().putString("snapshots", original).commit()
 
-        assertThrows<StorageIntegrityException> { ProjectSnapshotStore(context).all() }
+        assertThrows<StorageIntegrityException> { ProjectSnapshotStore(isolatedContext).all() }
         assertEquals(original, snapshotPrefs.getString("snapshots", null))
     }
 
@@ -132,9 +144,9 @@ class WorkspaceStoreIntegrityInstrumentedTest {
         manifest.writeText("{}")
         snapshotPrefs.edit().putString("snapshots", JSONArray().put(snapshotJson(id, directory, manifest)).toString()).commit()
 
-        assertTrue(ProjectSnapshotStore(context).remove(id))
+        assertTrue(ProjectSnapshotStore(isolatedContext).remove(id))
 
-        assertTrue(ProjectSnapshotStore(context).all().isEmpty())
+        assertTrue(ProjectSnapshotStore(isolatedContext).all().isEmpty())
         assertFalse(directory.exists())
     }
 
