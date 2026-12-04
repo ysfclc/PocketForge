@@ -48,8 +48,15 @@ class ProjectSnapshotStore(context: Context) {
         require(projectId.isNotBlank()) { "Snapshot requires a project ID." }
         require(snapshot.directory.isDirectory && snapshot.manifestFile.isFile) { "Snapshot files are missing." }
         val directory = snapshot.directory.canonicalFile
-        require(directory.parentFile == snapshotRoot) {
-            "Snapshot directory is outside PocketForge-owned storage."
+        require(directory.parentFile == snapshotRoot && directory.name == snapshot.id &&
+            snapshot.id.matches(Regex("[A-Za-z0-9-]{1,80}"))) {
+            "Snapshot directory identity is invalid or outside PocketForge-owned storage."
+        }
+        require(snapshot.manifestSha256.matches(Regex("[0-9a-f]{64}")) &&
+            snapshot.sourceUriSha256.matches(Regex("[0-9a-f]{64}")) &&
+            snapshot.sourceRootIdSha256.matches(Regex("[0-9a-f]{64}")) &&
+            snapshot.fileCount >= 0 && snapshot.totalBytes >= 0L && snapshot.createdAt > 0L) {
+            "Snapshot metadata failed validation."
         }
         require(snapshot.manifestFile.canonicalFile == File(directory, MANIFEST_NAME).canonicalFile) {
             "Snapshot manifest is outside its snapshot directory."
@@ -142,11 +149,18 @@ class ProjectSnapshotStore(context: Context) {
                 if (!directory.isDirectory || !expectedManifest.isFile) {
                     throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id is missing its directory or manifest.")
                 }
+                val manifestSha256 = required("manifestSha256")
+                val sourceUriSha256 = required("sourceUriSha256")
+                val sourceRootIdSha256 = required("sourceRootIdSha256")
                 val createdAt = item.optLong("createdAt", -1L)
                 val fileCount = item.optInt("fileCount", -1)
                 val totalBytes = item.optLong("totalBytes", -1L)
-                if (createdAt <= 0L || fileCount < 0 || totalBytes < 0L) {
-                    throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id has invalid counts or timestamps.")
+                val validHash = Regex("[0-9a-f]{64}")
+                if (createdAt <= 0L || fileCount < 0 || totalBytes < 0L ||
+                    !validHash.matches(manifestSha256) ||
+                    !validHash.matches(sourceUriSha256) ||
+                    !validHash.matches(sourceRootIdSha256)) {
+                    throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id has invalid hashes, counts or timestamps.")
                 }
                 add(StoredProjectSnapshot(
                     snapshotId = id,
@@ -154,12 +168,12 @@ class ProjectSnapshotStore(context: Context) {
                     projectName = item.optString("projectName", "Project"),
                     directoryPath = directory.path,
                     manifestPath = expectedManifest.path,
-                    manifestSha256 = required("manifestSha256"),
+                    manifestSha256 = manifestSha256,
                     fileCount = fileCount,
                     totalBytes = totalBytes,
                     createdAt = createdAt,
-                    sourceUriSha256 = required("sourceUriSha256"),
-                    sourceRootIdSha256 = required("sourceRootIdSha256"),
+                    sourceUriSha256 = sourceUriSha256,
+                    sourceRootIdSha256 = sourceRootIdSha256,
                     sourceDisplayName = item.optString("sourceDisplayName", "Linked project folder"),
                     sourceLastModified = if (item.has("sourceLastModified") && !item.isNull("sourceLastModified")) {
                         item.optLong("sourceLastModified").takeIf { it > 0L }
