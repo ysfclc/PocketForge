@@ -86,7 +86,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun renderStorageRecovery(error: StorageIntegrityException) {
+    private fun renderStorageRecovery(error: StorageIntegrityException, recoveryNote: String? = null) {
+        page.removeAllViews()
         page.addView(sectionTitle("LOCAL DATA PROTECTED", "PocketForge stopped before changing unreadable records"))
         page.addView(space(14))
         page.addView(card {
@@ -95,6 +96,10 @@ class MainActivity : Activity() {
             addView(label(error.message ?: "A local data integrity check failed.", 13f, muted))
             addView(space(12))
             addView(label("Do not clear app storage or reinstall yet. Export the preserved records first so they can be recovered.", 12f, muted))
+            if (!recoveryNote.isNullOrBlank()) {
+                addView(space(10))
+                addView(label(recoveryNote, 12f, accent, true))
+            }
         })
         page.addView(space(12))
         page.addView(outlineAction("Export preserved local data") {
@@ -605,6 +610,14 @@ class MainActivity : Activity() {
                 result.onSuccess { prepared ->
                     val stored = runCatching { ProjectSnapshotStore(this).add(prepared, project.id, project.name) }
                     if (stored.isFailure) {
+                        val storageError = stored.exceptionOrNull()
+                        if (storageError is StorageIntegrityException) {
+                            renderStorageRecovery(
+                                storageError,
+                                "The newly prepared snapshot was kept at: ${prepared.directory.absolutePath}"
+                            )
+                            return@runOnUiThread
+                        }
                         AlertDialog.Builder(this)
                             .setTitle("Snapshot prepared but not indexed")
                             .setMessage(
