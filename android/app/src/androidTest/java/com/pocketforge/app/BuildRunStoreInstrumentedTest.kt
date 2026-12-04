@@ -85,6 +85,42 @@ class BuildRunStoreInstrumentedTest {
     }
 
     @Test
+    fun falseCommitResultReportsUnknownOutcomeWithoutBlindRetry() {
+        val falseCommitContext = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+                val delegate = super.getSharedPreferences(name, mode)
+                return object : SharedPreferences by delegate {
+                    override fun edit(): SharedPreferences.Editor {
+                        val editor = delegate.edit()
+                        return object : SharedPreferences.Editor by editor {
+                            override fun commit(): Boolean {
+                                editor.commit()
+                                return false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        val failure = runCatching {
+            BuildRunStore(falseCommitContext).create("project-ambiguous", "Ambiguous outcome")
+        }.exceptionOrNull()
+
+        assertTrue("Expected an explicit unknown persistence outcome, got $failure", failure is IllegalStateException)
+        assertTrue(
+            "Unexpected failure message: " + failure?.message,
+            failure?.message.orEmpty().contains("outcome is unknown")
+        )
+
+        // Simulate the documented false-negative: the write is present despite commit() returning false.
+        // Do not retry create(); inspect the stored history to avoid duplicating a non-idempotent operation.
+        val savedRuns = BuildRunStore(context).all()
+        assertEquals(1, savedRuns.size)
+        assertEquals("project-ambiguous", savedRuns.single().projectId)
+    }
+
+    @Test
     fun missingRunIdIsRejectedWithoutReplacingSavedHistory() {
         assertRejectedWithoutMutation("""[{"projectId":"project-1"}]""") {
             BuildRunStore(context).all()
