@@ -134,6 +134,9 @@ class ProjectSnapshotStore(context: Context) {
                         ?: throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot record at index $i is missing $field.")
 
                 val id = required("snapshotId")
+                if (!id.matches(Regex("[A-Za-z0-9-]{1,80}"))) {
+                    throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot ID at index $i is not a safe path component.")
+                }
                 if (!seen.add(id)) {
                     throw StorageIntegrityException(KEY_SNAPSHOTS, "Duplicate snapshot ID at index $i.")
                 }
@@ -147,8 +150,11 @@ class ProjectSnapshotStore(context: Context) {
                     throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id points outside PocketForge snapshot storage.")
                 }
                 val expectedManifest = File(directory, MANIFEST_NAME).canonicalFile
-                if (File(manifestPath).canonicalFile != expectedManifest) {
-                    throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id has an invalid manifest path.")
+                if (directory.name != id || File(manifestPath).canonicalFile != expectedManifest) {
+                    throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id has an invalid directory or manifest path.")
+                }
+                if (!directory.isDirectory || !expectedManifest.isFile) {
+                    throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id is missing its directory or manifest.")
                 }
                 val createdAt = item.optLong("createdAt", -1L)
                 val fileCount = item.optInt("fileCount", -1)
