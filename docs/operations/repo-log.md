@@ -261,3 +261,51 @@ A local mirror of the original foundation layout passed `scripts/verify-foundati
 - Persistent Preview signing secrets were unavailable in the mainline run. The temporary CI key was used only for tests; trusted fingerprint enforcement, provenance attestation and artifact upload were skipped. No installable APK is available from this run.
 - Deleted the merged governance branch and stale Keystone branch. Verified branch inventory now contains only `main`; no active feature branch remains.
 - Product-completeness work must now proceed from `main` on short-lived, focused branches. Next delivery gates: resolve trusted Preview signing without changing the approved fingerprint; complete physical Redmi acceptance; then implement and validate the isolated local toolchain/build executor against verified snapshots. Do not describe the current process probe as a project build runner.
+
+
+## 2026-12-01 — Fail-closed BuildRun history integrity
+
+- Inspected the consolidated main tree, product vision/scope/roadmap, agent instructions, local-build architecture, execution invariants, acceptance ledger, recent commits, branches, open PRs/issues and the latest main CI/security runs. Only main existed; no open PRs or issues were present.
+- Found a concrete persistence hazard in BuildRunStore.readRuns(): malformed JSON was converted to an empty array and non-object entries were skipped. Since create() and transition() rewrite the entire preference payload, the next successful operation could silently replace unreadable history. The synchronous commit() result was also ignored.
+- Implemented fail-closed parsing for malformed payloads/rows, missing or duplicate run IDs, invalid artifact arrays and unexpected preference value types. Writes now throw when commit() reports failure.
+- Added five Android instrumentation cases, using the test APK's isolated preferences: malformed JSON, non-object row, invalid artifact list, wrong preference type and valid history append. Updated the foundation verifier, local-build architecture and acceptance ledger.
+- Change is prepared on branch fix/build-run-history-integrity-2026-12-01 from main 0a406c6d9bcec7886619fc0435862d6132a48d19. PR pipeline #427 passed on commit da8b004c82530dfec56a21abb267f3e0f30058f8, including 15/15 Android emulator instrumentation tests; security run #438 and hosted-runner diagnostic #243 also passed. The Preview signing secrets were unavailable, so persistent-signer enforcement, provenance attestation and APK publication were skipped. No update-safe APK was produced and no physical-device acceptance is claimed.
+
+
+## 2026-12-01 — Strict BuildRun record field validation
+
+- Follow-up review of PR #5 found that JSONObject.optString/optLong/optInt still coerced malformed present optional fields. A corrupt timestamp could become zero, a non-text project name could become a string, and an unknown state was rewritten as interrupted on the next save.
+- Added strict typed readers for optional text, long and integer fields. Present values with wrong types, fractional/out-of-range integers, negative lifecycle timestamps, unknown states and incomplete snapshot provenance now fail closed. Missing optional fields keep their legacy defaults.
+- Added emulator regression coverage for missing/duplicate IDs, malformed text/numeric fields, unsupported states, incomplete snapshot provenance and legacy records with omitted optional fields. Expanded the foundation verifier and local-build execution architecture/acceptance documentation.
+- This follow-up is on the existing PR #5 branch. CI for the new commit is pending. The prior run #427 passed 15/15 instrumentation tests on the previous head; it does not verify this follow-up.
+- First strict-field follow-up security run #439 exposed a stale verifier literal after artifact-list errors were consolidated through the typed `invalidField` helper. Updated the verifier to check the helper call and added a negative `sourceLastModified` regression; the failed run is retained as evidence and a clean rerun is pending.
+- Emulator run #429 caught a missing comma between two raw JSON fixtures in the expanded numeric-field regression test. Production Kotlin and APK assembly passed; instrumentation test compilation failed at the fixture list. Added the comma and queued a clean rerun; no test result is claimed for #429.
+
+
+## 2026-12-04 — PR #5 BuildRun integrity verification
+
+- Rechecked the exact PR head `480834b0938bc4984f4b8128c9842d19d47583e2`. Android pipeline run [#46651299422](https://github.com/ysfclc/PocketForge/actions/runs/46651299422) completed successfully: foundation verification, Rust Android ABI builds, Rust tests/Clippy, Kotlin compilation, Preview APK assembly/signature/package checks and the emulator script all passed. The emulator script runs `gradle connectedDebugAndroidTest`; the added `BuildRunStoreInstrumentedTest` contains 12 regression test methods.
+- Supply-chain security run [#46651299453](https://github.com/ysfclc/PocketForge/actions/runs/46651299453) passed actionlint, foundation verification, cargo-deny and cargo-audit.
+- The Preview signing identity enforcement, APK provenance attestation and artifact upload steps were skipped. The Actions run exposes zero artifacts. This is CI validation only; it is not a trusted/update-safe APK and does not establish physical-device acceptance.
+- PR #5 remains a draft with no submitted reviews or review comments. No merge or release action was taken.
+- Scope remains limited to BuildRun persistence integrity. The BuildRun store is not yet wired to a UI or build executor; no imported-project build execution is implemented.
+- Research note for the next integration phase: Android's current `SharedPreferences` API documentation says `commit()` is synchronous and returns whether values were successfully written, but also warns it can return `false` even when a write succeeds and can block the main thread. Therefore a false result is an indeterminate outcome, not proof that no write occurred; callers must not blindly retry non-idempotent creates. Keep synchronous persistence off the UI thread and plan migration to DataStore/Room before the ledger becomes a high-volume lifecycle database.
+
+
+## 2026-12-04 — Ambiguous SharedPreferences commit outcome
+
+- Revisited the BuildRunStore write contract against the current Android SharedPreferences API reference. Android explicitly warns that synchronous `Editor.commit()` can return `false` even when a write succeeds; it also warns that SharedPreferences is synchronous, can block the UI thread, and has no transactional semantics. Source: https://developer.android.com/reference/android/content/SharedPreferences
+- Corrected BuildRunStore's failure message: a false commit result is now described as an unknown persistence outcome, and callers are told to inspect saved history before retrying. It no longer incorrectly asserts that the write was not saved.
+- Added an isolated instrumentation regression that wraps the test-only preferences, delegates the actual write, then deliberately returns false. The test asserts the operation reports an unknown outcome and that the run is present exactly once; it deliberately does not retry the create operation.
+- Updated the foundation verifier, local-build execution architecture and acceptance ledger. The previously accepted 12-test CI evidence remains tied to head `480834b`; the new regression and this follow-up have not yet passed CI.
+- This remains a narrow persistence-contract correction. BuildRunStore still has no production UI/executor caller. SharedPreferences remains temporary; migrate to versioned DataStore/Room and off-main-thread persistence before executor integration. No APK/release action taken.
+
+
+## 2026-12-04 — Ambiguous commit regression verified
+
+- First instrumentation attempt on head `ab4b08ba39e35dc061c3a0a508ced00437c5605c` failed the new regression. Diagnosis from the Android job log: the test wrapper delegated `putString()` to the underlying editor, whose fluent return value bypassed the wrapper's overridden `commit()`. This was a test-double defect, not a production store failure.
+- Corrected the wrapper to delegate `putString()` but return the wrapper itself, and asserted the underlying preference write succeeds before simulating a false commit result.
+- Final code/test head `92969161947b62e65d23ab6a356f9bd7d8d2abf5` passed Android pipeline [#47309105389](https://github.com/ysfclc/PocketForge/actions/runs/47309105389): repository verifier, Rust ABI builds/tests/Clippy, Kotlin and instrumentation compilation, Preview APK assembly/signature metadata verification and connected Android instrumentation all passed. The emulator runner reported 23 tests started, 0 failures and 0 skips; Gradle ended `BUILD SUCCESSFUL`. The BuildRun suite now contains 13 regression test methods.
+- Supply-chain security [#47309105308](https://github.com/ysfclc/PocketForge/actions/runs/47309105308) passed actionlint, repository contracts, cargo-deny and cargo-audit.
+- Persistent Preview signing enforcement, provenance attestation and artifact publication were skipped. Run #47309105389 exposes zero artifacts. This verifies CI compilation/tests only; no trusted/update-safe APK or physical-device acceptance is claimed.
+- The false-commit regression verifies that a create can throw an explicit unknown-outcome error while the record is already present exactly once. Callers must inspect history rather than retry blindly. BuildRunStore still has no production UI/executor caller; SharedPreferences remains temporary and must be replaced with versioned transactional storage and off-main-thread persistence before executor integration.

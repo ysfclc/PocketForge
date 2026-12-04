@@ -129,30 +129,165 @@ class BuildRunStore(context: Context) {
     }
 
     private fun readRuns(): List<BuildRun> {
-        val array = runCatching { JSONArray(prefs.getString(KEY_RUNS, "[]")) }.getOrElse { JSONArray() }
+        val storedValue = try {
+            prefs.getString(KEY_RUNS, "[]") ?: "[]"
+        } catch (error: ClassCastException) {
+            throw IllegalStateException(
+                "Saved build history has an unexpected stored type; refusing to overwrite it.",
+                error
+            )
+        }
+        val array = try {
+            JSONArray(storedValue)
+        } catch (error: Exception) {
+            throw IllegalStateException(
+                "Saved build history is unreadable; refusing to overwrite it.",
+                error
+            )
+        }
         return buildList {
+            val seenIds = HashSet<String>()
+
+            fun invalidField(runId: String, field: String): Nothing =
+                throw IllegalStateException(
+                    "Saved build history record $runId has an invalid $field; refusing to overwrite it."
+                )
+
+            fun optionalString(
+                item: JSONObject,
+                field: String,
+                runId: String,
+                default: String? = null
+            ): String? {
+                if (!item.has(field)) return default
+                val value = item.opt(field)
+                if (value == null || value === JSONObject.NULL) return default
+                return value as? String ?: invalidField(runId, field)
+            }
+
+            fun optionalLong(
+                item: JSONObject,
+                field: String,
+                runId: String,
+                default: Long? = null
+            ): Long? {
+                if (!item.has(field)) return default
+                val value = item.opt(field)
+                if (value == null || value === JSONObject.NULL) return default
+                val number = value as? Number ?: invalidField(runId, field)
+                val parsed = try {
+                    java.math.BigDecimal(number.toString()).longValueExact()
+                } catch (_: Exception) {
+                    invalidField(runId, field)
+                }
+                if (field in setOf("createdAt", "updatedAt", "startedAt", "finishedAt", "sourceLastModified") && parsed < 0L) {
+                    invalidField(runId, field)
+                }
+                return parsed
+            }
+
+            fun optionalInt(item: JSONObject, field: String, runId: String): Int? {
+                val parsed = optionalLong(item, field, runId) ?: return null
+                if (parsed < Int.MIN_VALUE.toLong() || parsed > Int.MAX_VALUE.toLong()) {
+                    invalidField(runId, field)
+                }
+                return parsed.toInt()
+            }
+
+            val snapshotHashPattern = Regex("^[a-fA-F0-9]{64}$")
             for (index in 0 until array.length()) {
-                val item = array.optJSONObject(index) ?: continue
-                val artifacts = item.optJSONArray("outputArtifacts") ?: JSONArray()
+                val item = array.optJSONObject(index)
+                    ?: throw IllegalStateException(
+                        "Saved build history contains an invalid record at index $index; refusing to overwrite it."
+                    )
+                val id = item.opt("id") as? String
+                    ?: throw IllegalStateException(
+                        "Saved build history record at index $index has no valid ID; refusing to overwrite it."
+                    )
+                if (id.isBlank()) {
+                    throw IllegalStateException(
+                        "Saved build history record at index $index has a blank ID; refusing to overwrite it."
+                    )
+                }
+                val projectId = item.opt("projectId") as? String
+                    ?: throw IllegalStateException(
+                        "Saved build history record $id has no valid project ID; refusing to overwrite it."
+                    )
+                if (projectId.isBlank()) {
+                    throw IllegalStateException(
+                        "Saved build history record $id has a blank project ID; refusing to overwrite it."
+                    )
+                }
+                if (!seenIds.add(id)) {
+                    throw IllegalStateException(
+                        "Saved build history contains duplicate run ID $id; refusing to overwrite it."
+                    )
+                }
+
+                val artifactsValue = item.opt("outputArtifacts")
+                val artifacts = when (artifactsValue) {
+                    null, JSONObject.NULL -> JSONArray()
+                    is JSONArray -> artifactsValue
+                    else -> invalidField(id, "artifact list")
+                }
+                val outputArtifacts = buildList {
+                    for (i in 0 until artifacts.length()) {
+                        val artifact = artifacts.opt(i) as? String
+                            ?: invalidField(id, "artifact reference")
+                        if (artifact.isBlank()) invalidField(id, "artifact reference")
+                        add(artifact)
+                    }
+                }
+
+                val projectName = optionalString(item, "projectName", id, "Unnamed project") ?: "Unnamed project"
+                val task = optionalString(item, "task", id, "assembleDebug") ?: "assembleDebug"
+                if (task.isBlank()) invalidField(id, "task")
+                val state = optionalString(item, "state", id, State.QUEUED) ?: State.QUEUED
+                if (state !in State.ALL) invalidField(id, "state")
+                val createdAt = optionalLong(item, "createdAt", id, 0L) ?: 0L
+                val updatedAt = optionalLong(item, "updatedAt", id, 0L) ?: 0L
+                val startedAt = optionalLong(item, "startedAt", id, 0L)?.takeIf { it > 0L }
+                val finishedAt = optionalLong(item, "finishedAt", id, 0L)?.takeIf { it > 0L }
+                val exitCode = optionalInt(item, "exitCode", id)
+                val logReference = optionalString(item, "logReference", id).takeUnless { it.isNullOrBlank() }
+                val failureReason = optionalString(item, "failureReason", id).takeUnless { it.isNullOrBlank() }
+                val snapshotId = optionalString(item, "snapshotId", id).takeUnless { it.isNullOrBlank() }
+                val manifestSha256 = optionalString(item, "manifestSha256", id).takeUnless { it.isNullOrBlank() }
+                val sourceUriSha256 = optionalString(item, "sourceUriSha256", id).takeUnless { it.isNullOrBlank() }
+                val sourceRootIdSha256 = optionalString(item, "sourceRootIdSha256", id).takeUnless { it.isNullOrBlank() }
+                val sourceLastModified = optionalLong(item, "sourceLastModified", id)?.takeIf { it > 0L }
+                val hasSnapshotProvenance = snapshotId != null ||
+                    manifestSha256 != null || sourceUriSha256 != null ||
+                    sourceRootIdSha256 != null || sourceLastModified != null
+                if (hasSnapshotProvenance && (
+                    snapshotId == null ||
+                        manifestSha256?.matches(snapshotHashPattern) != true ||
+                        sourceUriSha256?.matches(snapshotHashPattern) != true ||
+                        sourceRootIdSha256?.matches(snapshotHashPattern) != true
+                    )
+                ) {
+                    invalidField(id, "snapshot provenance")
+                }
+
                 add(BuildRun(
-                    id = item.optString("id"),
-                    projectId = item.optString("projectId"),
-                    projectName = item.optString("projectName", "Unnamed project"),
-                    task = item.optString("task", "assembleDebug"),
-                    state = item.optString("state", State.QUEUED).takeIf { it in State.ALL } ?: State.INTERRUPTED,
-                    createdAt = item.optLong("createdAt"),
-                    updatedAt = item.optLong("updatedAt"),
-                    startedAt = item.optLong("startedAt").takeIf { it > 0 },
-                    finishedAt = item.optLong("finishedAt").takeIf { it > 0 },
-                    exitCode = if (item.has("exitCode") && !item.isNull("exitCode")) item.optInt("exitCode") else null,
-                    logReference = item.optString("logReference").takeIf { it.isNotBlank() },
-                    outputArtifacts = buildList { for (i in 0 until artifacts.length()) { val artifact = artifacts.optString(i); if (artifact.isNotBlank()) add(artifact) } },
-                    failureReason = item.optString("failureReason").takeIf { it.isNotBlank() },
-                    snapshotId = item.optString("snapshotId").takeIf { it.isNotBlank() },
-                    manifestSha256 = item.optString("manifestSha256").takeIf { it.isNotBlank() },
-                    sourceUriSha256 = item.optString("sourceUriSha256").takeIf { it.isNotBlank() },
-                    sourceRootIdSha256 = item.optString("sourceRootIdSha256").takeIf { it.isNotBlank() },
-                    sourceLastModified = if (item.has("sourceLastModified") && !item.isNull("sourceLastModified")) item.optLong("sourceLastModified").takeIf { it > 0L } else null
+                    id = id,
+                    projectId = projectId,
+                    projectName = projectName,
+                    task = task,
+                    state = state,
+                    createdAt = createdAt,
+                    updatedAt = updatedAt,
+                    startedAt = startedAt,
+                    finishedAt = finishedAt,
+                    exitCode = exitCode,
+                    logReference = logReference,
+                    outputArtifacts = outputArtifacts,
+                    failureReason = failureReason,
+                    snapshotId = snapshotId,
+                    manifestSha256 = manifestSha256,
+                    sourceUriSha256 = sourceUriSha256,
+                    sourceRootIdSha256 = sourceRootIdSha256,
+                    sourceLastModified = sourceLastModified
                 ))
             }
         }
@@ -183,7 +318,9 @@ class BuildRunStore(context: Context) {
                 else put("sourceLastModified", run.sourceLastModified)
             })
         }
-        prefs.edit().putString(KEY_RUNS, array.toString()).commit()
+        check(prefs.edit().putString(KEY_RUNS, array.toString()).commit()) {
+            "Build history persistence outcome is unknown; inspect saved history before retrying."
+        }
     }
 
     private object State {
