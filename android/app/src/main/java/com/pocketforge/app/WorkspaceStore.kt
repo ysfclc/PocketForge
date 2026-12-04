@@ -48,13 +48,16 @@ class StorageIntegrityException(
 class WorkspaceStore(context: Context) {
     private val prefs = context.getSharedPreferences("pocketforge.workspace.v1", Context.MODE_PRIVATE)
 
+    @Synchronized
     fun projects(): List<WorkspaceProject> =
         readProjects().sortedByDescending { it.createdAt }
 
+    @Synchronized
     fun missions(): List<WorkspaceMission> =
         readMissions().sortedByDescending { it.createdAt }
 
     /** Raw values are exposed only for a user-directed recovery/export flow. */
+    @Synchronized
     fun recoveryData(): String = buildString {
         appendLine("PocketForge workspace recovery export")
         appendLine("projects:")
@@ -63,6 +66,7 @@ class WorkspaceStore(context: Context) {
         appendLine(prefs.getString(KEY_MISSIONS, "[]") ?: "null")
     }
 
+    @Synchronized
     fun addProject(name: String, description: String, folderUri: String? = null): WorkspaceProject {
         val records = readProjects().toMutableList()
         val existing = folderUri?.let { uri -> records.firstOrNull { it.folderUri == uri } }
@@ -79,6 +83,7 @@ class WorkspaceStore(context: Context) {
         return project
     }
 
+    @Synchronized
     fun addGitHubProject(repository: GitHubRepository): WorkspaceProject {
         val records = readProjects().toMutableList()
         val index = records.indexOfFirst {
@@ -112,6 +117,7 @@ class WorkspaceStore(context: Context) {
         return project
     }
 
+    @Synchronized
     fun addMission(title: String, brief: String, projectId: String?): WorkspaceMission {
         val projects = readProjects()
         if (projectId != null && projects.none { it.id == projectId }) {
@@ -131,6 +137,7 @@ class WorkspaceStore(context: Context) {
         return mission
     }
 
+    @Synchronized
     fun setMissionState(id: String, state: String) {
         require(state in VALID_MISSION_STATES) { "Unsupported mission state: $state" }
         val records = readMissions().toMutableList()
