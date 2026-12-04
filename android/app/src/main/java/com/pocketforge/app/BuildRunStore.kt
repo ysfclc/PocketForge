@@ -319,7 +319,7 @@ class BuildRunStore(context: Context) {
             })
         }
         check(prefs.edit().putString(KEY_RUNS, array.toString()).commit()) {
-            "Build history could not be persisted; refusing to report the operation as saved."
+            "Build history persistence outcome is unknown; inspect saved history before retrying."
         }
     }
 
