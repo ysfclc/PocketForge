@@ -125,8 +125,12 @@ class WorkspaceStoreIntegrityInstrumentedTest {
 
     @Test
     fun duplicateSnapshotIdsAreRejected() {
-        val first = snapshotJson("duplicate")
-        val second = snapshotJson("duplicate")
+        assertTrue(snapshotRoot.exists() || snapshotRoot.mkdirs())
+        val directory = File(snapshotRoot, "duplicate")
+        assertTrue(directory.mkdirs())
+        val manifest = File(directory, "snapshot-manifest.json").apply { writeText("{}") }
+        val first = snapshotJson("duplicate", directory, manifest)
+        val second = snapshotJson("duplicate", directory, manifest)
         val original = JSONArray().put(first).put(second).toString()
         snapshotPrefs.edit().putString("snapshots", original).commit()
 
