@@ -94,7 +94,7 @@ class BuildRunStoreInstrumentedTest {
                         val editor = delegate.edit()
                         return object : SharedPreferences.Editor by editor {
                             override fun commit(): Boolean {
-                                editor.commit()
+                                assertTrue("Underlying test write should succeed", editor.commit())
                                 return false
                             }
                         }
