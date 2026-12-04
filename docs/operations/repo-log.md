@@ -290,3 +290,12 @@ A local mirror of the original foundation layout passed `scripts/verify-foundati
 - PR #5 remains a draft with no submitted reviews or review comments. No merge or release action was taken.
 - Scope remains limited to BuildRun persistence integrity. The BuildRun store is not yet wired to a UI or build executor; no imported-project build execution is implemented.
 - Research note for the next integration phase: Android's current `SharedPreferences` API documentation says `commit()` is synchronous and returns whether values were successfully written, but also warns it can return `false` even when a write succeeds and can block the main thread. Therefore a false result is an indeterminate outcome, not proof that no write occurred; callers must not blindly retry non-idempotent creates. Keep synchronous persistence off the UI thread and plan migration to DataStore/Room before the ledger becomes a high-volume lifecycle database.
+
+
+## 2026-12-04 — Ambiguous SharedPreferences commit outcome
+
+- Revisited the BuildRunStore write contract against the current Android SharedPreferences API reference. Android explicitly warns that synchronous `Editor.commit()` can return `false` even when a write succeeds; it also warns that SharedPreferences is synchronous, can block the UI thread, and has no transactional semantics. Source: https://developer.android.com/reference/android/content/SharedPreferences
+- Corrected BuildRunStore's failure message: a false commit result is now described as an unknown persistence outcome, and callers are told to inspect saved history before retrying. It no longer incorrectly asserts that the write was not saved.
+- Added an isolated instrumentation regression that wraps the test-only preferences, delegates the actual write, then deliberately returns false. The test asserts the operation reports an unknown outcome and that the run is present exactly once; it deliberately does not retry the create operation.
+- Updated the foundation verifier, local-build execution architecture and acceptance ledger. The previously accepted 12-test CI evidence remains tied to head `480834b`; the new regression and this follow-up have not yet passed CI.
+- This remains a narrow persistence-contract correction. BuildRunStore still has no production UI/executor caller. SharedPreferences remains temporary; migrate to versioned DataStore/Room and off-main-thread persistence before executor integration. No APK/release action taken.
