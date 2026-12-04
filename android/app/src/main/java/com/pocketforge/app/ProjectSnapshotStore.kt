@@ -24,8 +24,8 @@ data class StoredProjectSnapshot(
 /**
  * Persists completed snapshots as project-linked records.
  *
- * Index reads fail closed. Removal first renames the directory to a reversible tombstone,
- * then commits the index change, and only then permanently deletes the tombstone.
+ * Index reads fail closed. Removal commits the index change before deleting snapshot files,
+ * so an interrupted cleanup can leave only an unindexed orphan, never a record pointing at deleted data.
  */
 class ProjectSnapshotStore(context: Context) {
     private val appFiles = context.filesDir.canonicalFile
@@ -84,29 +84,15 @@ class ProjectSnapshotStore(context: Context) {
         require(directory.parentFile == snapshotRoot) {
             "Refusing to delete a directory outside snapshot storage."
         }
-        val tombstone = File(snapshotRoot, ".$snapshotId.deleting")
-        require(!tombstone.exists()) { "A recovery tombstone already exists for this snapshot." }
 
-        val moved = directory.exists()
-        if (moved) check(directory.renameTo(tombstone)) {
-            "Could not stage snapshot removal. The index and snapshot are unchanged."
-        }
+        // Persist the index first. If this commit fails, the directory remains untouched.
+        write(records.filterNot { it.snapshotId == snapshotId })
 
-        try {
-            write(records.filterNot { it.snapshotId == snapshotId })
-        } catch (error: Throwable) {
-            if (moved && !tombstone.renameTo(directory)) {
-                throw IllegalStateException(
-                    "Snapshot index write failed and rollback could not restore the directory. Recovery data remains in ${tombstone.name}.",
-                    error
-                )
-            }
-            throw error
-        }
-
-        if (moved && !tombstone.deleteRecursively()) {
+        // A crash or deletion failure after the commit can leave an orphan directory,
+        // but the index can never point at data that was already deleted.
+        if (directory.exists() && !directory.deleteRecursively()) {
             throw IllegalStateException(
-                "Snapshot was removed from the index, but its private data remains in ${tombstone.name} for manual recovery."
+                "Snapshot was removed from the index, but its private data remains at ${directory.path} for recovery."
             )
         }
         return true
