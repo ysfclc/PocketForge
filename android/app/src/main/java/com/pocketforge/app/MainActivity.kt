@@ -75,11 +75,42 @@ class MainActivity : Activity() {
         shell.addView(buildNavigation(), LinearLayout.LayoutParams(-1, dp(76)))
         setContentView(shell)
 
-        when (activeTab) {
-            Tab.WORKSPACE -> renderWorkspace()
-            Tab.MISSIONS -> renderMissions()
-            Tab.FACTORY -> renderFactory()
+        try {
+            when (activeTab) {
+                Tab.WORKSPACE -> renderWorkspace()
+                Tab.MISSIONS -> renderMissions()
+                Tab.FACTORY -> renderFactory()
+            }
+        } catch (error: StorageIntegrityException) {
+            renderStorageRecovery(error)
         }
+    }
+
+    private fun renderStorageRecovery(error: StorageIntegrityException) {
+        page.addView(sectionTitle("LOCAL DATA PROTECTED", "PocketForge stopped before changing unreadable records"))
+        page.addView(space(14))
+        page.addView(card {
+            addView(label("Your saved data has not been replaced.", 17f, ink, true))
+            addView(space(8))
+            addView(label(error.message ?: "A local data integrity check failed.", 13f, muted))
+            addView(space(12))
+            addView(label("Do not clear app storage or reinstall yet. Export the preserved records first so they can be recovered.", 12f, muted))
+        })
+        page.addView(space(12))
+        page.addView(outlineAction("Export preserved local data") {
+            val payload = buildString {
+                append(store.recoveryData())
+                appendLine()
+                appendLine()
+                append(ProjectSnapshotStore(this@MainActivity).recoveryData())
+            }
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "PocketForge local data recovery")
+                putExtra(Intent.EXTRA_TEXT, payload)
+            }
+            startActivity(Intent.createChooser(share, "Export PocketForge recovery data"))
+        })
     }
 
     private fun buildHeader(): View {
