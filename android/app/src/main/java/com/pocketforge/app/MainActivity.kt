@@ -605,10 +605,13 @@ class MainActivity : Activity() {
                 result.onSuccess { prepared ->
                     val stored = runCatching { ProjectSnapshotStore(this).add(prepared, project.id, project.name) }
                     if (stored.isFailure) {
-                        prepared.directory.deleteRecursively()
                         AlertDialog.Builder(this)
-                            .setTitle("Snapshot prepared but not saved")
-                            .setMessage(stored.exceptionOrNull()?.message ?: "Could not save snapshot metadata.")
+                            .setTitle("Snapshot prepared but not indexed")
+                            .setMessage(
+                                (stored.exceptionOrNull()?.message ?: "Could not save snapshot metadata.") +
+                                    "\n\nThe prepared snapshot has been kept for recovery at:\n" +
+                                    prepared.directory.absolutePath
+                            )
                             .setPositiveButton("OK", null)
                             .show()
                         return@runOnUiThread
