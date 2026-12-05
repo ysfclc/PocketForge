@@ -75,11 +75,47 @@ class MainActivity : Activity() {
         shell.addView(buildNavigation(), LinearLayout.LayoutParams(-1, dp(76)))
         setContentView(shell)
 
-        when (activeTab) {
-            Tab.WORKSPACE -> renderWorkspace()
-            Tab.MISSIONS -> renderMissions()
-            Tab.FACTORY -> renderFactory()
+        try {
+            when (activeTab) {
+                Tab.WORKSPACE -> renderWorkspace()
+                Tab.MISSIONS -> renderMissions()
+                Tab.FACTORY -> renderFactory()
+            }
+        } catch (error: StorageIntegrityException) {
+            renderStorageRecovery(error)
         }
+    }
+
+    private fun renderStorageRecovery(error: StorageIntegrityException, recoveryNote: String? = null) {
+        page.removeAllViews()
+        page.addView(sectionTitle("LOCAL DATA PROTECTED", "PocketForge stopped before changing unreadable records"))
+        page.addView(space(14))
+        page.addView(card {
+            addView(label("Your saved data has not been replaced.", 17f, ink, true))
+            addView(space(8))
+            addView(label(error.message ?: "A local data integrity check failed.", 13f, muted))
+            addView(space(12))
+            addView(label("Do not clear app storage or reinstall yet. Export the preserved records first so they can be recovered.", 12f, muted))
+            if (!recoveryNote.isNullOrBlank()) {
+                addView(space(10))
+                addView(label(recoveryNote, 12f, accent, true))
+            }
+        })
+        page.addView(space(12))
+        page.addView(outlineAction("Export preserved local data") {
+            val payload = buildString {
+                append(store.recoveryData())
+                appendLine()
+                appendLine()
+                append(ProjectSnapshotStore(this@MainActivity).recoveryData())
+            }
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "PocketForge local data recovery")
+                putExtra(Intent.EXTRA_TEXT, payload)
+            }
+            startActivity(Intent.createChooser(share, "Export PocketForge recovery data"))
+        })
     }
 
     private fun buildHeader(): View {
@@ -574,10 +610,21 @@ class MainActivity : Activity() {
                 result.onSuccess { prepared ->
                     val stored = runCatching { ProjectSnapshotStore(this).add(prepared, project.id, project.name) }
                     if (stored.isFailure) {
-                        prepared.directory.deleteRecursively()
+                        val storageError = stored.exceptionOrNull()
+                        if (storageError is StorageIntegrityException) {
+                            renderStorageRecovery(
+                                storageError,
+                                "The newly prepared snapshot was kept at: ${prepared.directory.absolutePath}"
+                            )
+                            return@runOnUiThread
+                        }
                         AlertDialog.Builder(this)
-                            .setTitle("Snapshot prepared but not saved")
-                            .setMessage(stored.exceptionOrNull()?.message ?: "Could not save snapshot metadata.")
+                            .setTitle("Snapshot prepared but not indexed")
+                            .setMessage(
+                                (stored.exceptionOrNull()?.message ?: "Could not save snapshot metadata.") +
+                                    "\n\nThe prepared snapshot has been kept for recovery at:\n" +
+                                    prepared.directory.absolutePath
+                            )
                             .setPositiveButton("OK", null)
                             .show()
                         return@runOnUiThread
