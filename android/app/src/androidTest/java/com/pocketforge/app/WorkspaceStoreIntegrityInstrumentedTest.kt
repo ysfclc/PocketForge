@@ -139,6 +139,21 @@ class WorkspaceStoreIntegrityInstrumentedTest {
     }
 
     @Test
+    fun invalidManifestPathFailsClosedAndPreservesOriginalBytes() {
+        assertTrue(snapshotRoot.exists() || snapshotRoot.mkdirs())
+        val id = "invalid-manifest-path"
+        val directory = File(snapshotRoot, id)
+        assertTrue(directory.mkdirs())
+        val manifest = File(directory, "snapshot-manifest.json").apply { writeText("{}") }
+        val record = snapshotJson(id, directory, manifest).put("manifestPath", "\u0000")
+        val original = JSONArray().put(record).toString()
+        snapshotPrefs.edit().putString("snapshots", original).commit()
+
+        assertThrows<StorageIntegrityException> { ProjectSnapshotStore(isolatedContext).all() }
+        assertEquals(original, snapshotPrefs.getString("snapshots", null))
+    }
+
+    @Test
     fun snapshotRemovalUpdatesIndexAndDeletesOnlyOwnedDirectory() {
         assertTrue(snapshotRoot.exists() || snapshotRoot.mkdirs())
         val id = UUID.randomUUID().toString()
