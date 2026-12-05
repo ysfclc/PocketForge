@@ -143,7 +143,12 @@ class ProjectSnapshotStore(context: Context) {
                     throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id points outside PocketForge snapshot storage.")
                 }
                 val expectedManifest = File(directory, MANIFEST_NAME).canonicalFile
-                if (directory.name != id || File(manifestPath).canonicalFile != expectedManifest) {
+                val recordedManifest = try {
+                    File(manifestPath).canonicalFile
+                } catch (error: Exception) {
+                    throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id has an invalid manifest path.", error)
+                }
+                if (directory.name != id || recordedManifest != expectedManifest) {
                     throw StorageIntegrityException(KEY_SNAPSHOTS, "Snapshot $id has an invalid directory or manifest path.")
                 }
                 if (!directory.isDirectory || !expectedManifest.isFile) {
